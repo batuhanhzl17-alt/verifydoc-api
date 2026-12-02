@@ -20533,11 +20533,26 @@ if (isPdfUpload && statementBank && statementBank !== 'ziraat' && statementRefer
   const selectedRef = Array.isArray(statementReference)
     ? statementReference.find(item => item.fileName === statementTemplateCompatibility?.selectedReference) || statementReference[0]
     : statementReference;
+  const referenceSourceMetadata = await readStatementReferenceSourceMetadata(selectedRef);
   const metadataReview = evaluatePdfSourceMetadataReview(
     pdfStructureForensics?.metadata || null,
-    await readStatementReferenceSourceMetadata(selectedRef),
+    referenceSourceMetadata,
     selectedRef?.fileName || null
   );
+  console.log('PDF SOURCE METADATA REFERENCE COMPARISON:', JSON.stringify({
+    fileName: path.basename(filePath),
+    referenceFile: selectedRef?.fileName || null,
+    targetProducer: pdfStructureForensics?.metadata?.producer || null,
+    referenceProducer: referenceSourceMetadata?.producer || null,
+    targetCreator: pdfStructureForensics?.metadata?.creator || null,
+    referenceCreator: referenceSourceMetadata?.creator || null,
+    status: metadataReview.status,
+    triggered: metadataReview.triggered,
+    missingFields: metadataReview.missingFields || [],
+    referenceMissingFields: metadataReview.referenceMissingFields || [],
+    differentFields: metadataReview.differentFields || [],
+    message: metadataReview.message || null,
+  }));
   statementResult.pdfSourceMetadataReview = metadataReview;
   if (metadataReview.triggered) {
     statementResult.manualReviewRequired = true;
@@ -25251,11 +25266,26 @@ if (type === 'pdf') {
     criticalReviewReasons.push('pdf-provenance-image-only-missing-metadata');
     result.evidence = [...new Set([...(Array.isArray(result.evidence) ? result.evidence : []), pdfProvenanceReview.message])];
   }
+  const referenceSourceMetadata = await readStatementReferenceSourceMetadata(reference);
   pdfSourceMetadataReview = evaluatePdfSourceMetadataReview(
     pdfStructureForensics?.metadata || null,
-    await readStatementReferenceSourceMetadata(reference),
+    referenceSourceMetadata,
     reference?.fileName || null
   );
+  console.log('PDF SOURCE METADATA REFERENCE COMPARISON:', JSON.stringify({
+    fileName: path.basename(filePath),
+    referenceFile: reference?.fileName || null,
+    targetProducer: pdfStructureForensics?.metadata?.producer || null,
+    referenceProducer: referenceSourceMetadata?.producer || null,
+    targetCreator: pdfStructureForensics?.metadata?.creator || null,
+    referenceCreator: referenceSourceMetadata?.creator || null,
+    status: pdfSourceMetadataReview.status,
+    triggered: pdfSourceMetadataReview.triggered,
+    missingFields: pdfSourceMetadataReview.missingFields || [],
+    referenceMissingFields: pdfSourceMetadataReview.referenceMissingFields || [],
+    differentFields: pdfSourceMetadataReview.differentFields || [],
+    message: pdfSourceMetadataReview.message || null,
+  }));
   result.pdfSourceMetadataReview = pdfSourceMetadataReview;
   if (pdfSourceMetadataReview.triggered) {
     criticalReviewReasons.push('pdf-source-metadata-review');
