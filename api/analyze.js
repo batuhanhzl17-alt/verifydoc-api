@@ -3066,6 +3066,43 @@ function detectStatementBankFromText(text, fileName = "") {
   return best[0];
 }
 
+function detectStatementBankFromIdentitySummary(summary) {
+  const normalize = (value) => String(value || "")
+    .toLocaleLowerCase("tr-TR")
+    .replace(/ı/g, "i")
+    .replace(/ş/g, "s")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c")
+    .replace(/\s+/g, " ")
+    .trim();
+  // Keep the bounded opening text intact: Turkish legal suffixes such as
+  // "A.Ş." contain periods that would otherwise truncate the issuer phrase.
+  const opening = normalize(summary).slice(0, 320);
+  // Only trust an explicit issuer statement in the model's opening sentence;
+  // later bank mentions may be transaction counterparties.
+  const issuerClaim = opening.match(/^(?:belge|bu belge|hesap ekstresi|hesap ozeti)[,: ]+(.{1,220}?)(?:\s+adina\b|\s+tarafindan\b|\s+duzenlenmis\b|\s+niteligindedir\b)/i);
+  if (!issuerClaim) return null;
+  const issuer = issuerClaim[1];
+  const aliases = [
+    ["enpara", /\benpara(?: bank)?\b/],
+    ["vakifbank", /\b(?:turkiye vakiflar bankasi|vakifbank)\b/],
+    ["ziraat", /\b(?:turkiye cumhuriyeti ziraat bankasi|ziraat bankasi)\b/],
+    ["garanti", /\b(?:garanti bbva|garanti bankasi)\b/],
+    ["halkbank", /\b(?:turkiye halk bankasi|halkbank|halk bankasi)\b/],
+    ["qnb", /\b(?:qnb finansbank|qnb bank|finansbank)\b/],
+    ["akbank", /\bakbank\b/],
+    ["isbankasi", /\b(?:turkiye is bankasi|is bankasi)\b/],
+    ["yapikredi", /\byapi\s+(?:ve\s+)?kredi(?:\s+bankasi)?\b/],
+    ["ing", /\bing(?: bank| turkey)?\b/],
+    ["teb", /\b(?:turkiye ekonomi bankasi|turk ekonomi bankasi|teb)\b/],
+    ["kuveytturk", /\bkuveyt\s+turk\b/],
+  ];
+  const matches = aliases.filter(([, pattern]) => pattern.test(issuer)).map(([bank]) => bank);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 async function loadStatementReferenceFile(bank, statementText = "", fileName = "") {
   const normalizedBank = normalizeBank(bank) || detectStatementBankFromText(statementText, fileName);
   if (!normalizedBank) return null;
@@ -20201,8 +20238,18 @@ fileName
 // descriptions (e.g. QNB statement rows mentioning Ziraat), so it cannot by
 // itself authorize a reference choice.
 const statementIdentityProbe = await analyzeStatement(base64, mime, fileName, null);
-const statementProbeBank = normalizeBank(statementIdentityProbe?.documentData?.bank) ||
-  detectStatementBankFromText(String(statementIdentityProbe?.summary || "").slice(0, 700), "");
+const statementProbeBankField = normalizeBank(statementIdentityProbe?.documentData?.bank);
+const statementProbeSummary = String(statementIdentityProbe?.summary || "");
+const statementProbeSummaryTextBank = detectStatementBankFromText(statementProbeSummary.slice(0, 700), "");
+const statementProbeSummaryIssuerBank = detectStatementBankFromIdentitySummary(statementProbeSummary);
+const statementProbeBank = statementProbeBankField || statementProbeSummaryTextBank || statementProbeSummaryIssuerBank;
+const statementProbeBankSource = statementProbeBankField
+  ? "model-document-bank-field"
+  : statementProbeSummaryTextBank
+    ? "model-summary-header-identity"
+    : statementProbeSummaryIssuerBank
+      ? "model-summary-explicit-issuer"
+      : null;
 const observedStatementBanks = [...new Set([
   statementProbeBank,
   detectedStatementBank,
@@ -20238,7 +20285,7 @@ console.log("HESAP ÖZETİ BANKA ÖN TARAMA:", JSON.stringify({
   observedStatementBanks,
   referenceAuthorizedBy: statementBank
     ? statementProbeBank
-      ? "visual-document-identity-pass"
+      ? statementProbeBankSource
       : detectedStatementBank
         ? "header-scoped-pdf-text-identity"
         : "explicit-request-bank-fallback"
