@@ -3066,6 +3066,28 @@ function detectStatementBankFromText(text, fileName = "") {
   return best[0];
 }
 
+function getStatementFirstPageHeaderOcrText(ocrResult, maxPageHeightRatio = 0.18) {
+  const regions = Array.isArray(ocrResult?.regions) ? ocrResult.regions : [];
+  const firstPage = (Array.isArray(ocrResult?.pageGeometry) ? ocrResult.pageGeometry[0] : null) ||
+    (Array.isArray(ocrResult?.pages) ? ocrResult.pages[0] : null);
+  const pageHeight = Number(firstPage?.height);
+  if (!Number.isFinite(pageHeight) || pageHeight <= 0 || !regions.length) return "";
+
+  return regions
+    .filter((item) => {
+      if (Number(item?.pageIndex) !== 0 || !item?.region) return false;
+      const y = Number(item.region.y1);
+      return Number.isFinite(y) && y >= 0 && y <= pageHeight * maxPageHeightRatio;
+    })
+    .sort((a, b) => {
+      const yDiff = Number(a.region.y1) - Number(b.region.y1);
+      return Math.abs(yDiff) > 8 ? yDiff : Number(a.region.x1 || 0) - Number(b.region.x1 || 0);
+    })
+    .map((item) => String(item?.text || "").trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
 function detectStatementBankFromIdentitySummary(summary) {
   const normalize = (value) => String(value || "")
     .toLocaleLowerCase("tr-TR")
@@ -20226,11 +20248,34 @@ paddleImageOCR?.text
 .filter(Boolean)
 .join("\n");
 
-const detectedStatementBank =
+const detectedStatementBankFromText =
 detectStatementBankFromText(
 statementDetectionText,
 fileName
 );
+// Some image-based statements expose their bank logo in PaddleOCR's spatial
+// regions, but flattening all OCR text can place the logo after the 900-char
+// issuer window. Use only the first-page header band as an additional
+// pre-analysis identity signal; transaction rows are never consulted here.
+const statementHeaderOcrText = getStatementFirstPageHeaderOcrText(paddleImageOCR);
+const detectedStatementBankFromHeaderOcr = statementHeaderOcrText
+  ? detectStatementBankFromText(statementHeaderOcrText, "")
+  : null;
+const statementHeaderBankConflict = Boolean(
+  detectedStatementBankFromText && detectedStatementBankFromHeaderOcr &&
+  detectedStatementBankFromText !== detectedStatementBankFromHeaderOcr
+);
+const detectedStatementBank = statementHeaderBankConflict
+  ? null
+  : (detectedStatementBankFromText || detectedStatementBankFromHeaderOcr);
+console.log("HESAP ÖZETİ OCR ÜST BİLGİ BANKA TESPİTİ:", JSON.stringify({
+  headerRegionCount: paddleImageOCR?.regions?.filter((item) =>
+    Number(item?.pageIndex) === 0 && Number(item?.region?.y1) <= Number(paddleImageOCR?.pageGeometry?.[0]?.height) * 0.18
+  ).length || 0,
+  textDetectedBank: detectedStatementBankFromText || null,
+  paddleHeaderDetectedBank: detectedStatementBankFromHeaderOcr || null,
+  conflict: statementHeaderBankConflict,
+}));
 
 // Hesap hareketlerinde belge üzerindeki banka adı önceliklidir.
 // Böylece önceki bir seçimden/stale parametreden gelen yanlış banka,
@@ -20260,7 +20305,8 @@ const statementProbeBankSource = statementProbeBankField
       : null;
 const observedStatementBanks = [...new Set([
   statementProbeBank,
-  detectedStatementBank,
+  detectedStatementBankFromText,
+  detectedStatementBankFromHeaderOcr,
   statementBankCandidate,
 ].filter(Boolean))];
 const statementDetectionConflict = observedStatementBanks.length > 1;
@@ -20273,17 +20319,19 @@ const statementBank = statementDetectionConflict
   ? null
   : (detectedStatementBank || statementProbeBank || statementBankCandidate || null);
 const statementTextBankConflict = Boolean(
-  statementProbeBank && detectedStatementBank && statementProbeBank !== detectedStatementBank
+  statementHeaderBankConflict ||
+  (statementProbeBank && detectedStatementBank && statementProbeBank !== detectedStatementBank)
 );
 const statementRequestBankConflict = Boolean(
-  statementBankCandidate && [statementProbeBank, detectedStatementBank].some(candidate =>
+  statementBankCandidate && [statementProbeBank, detectedStatementBankFromText, detectedStatementBankFromHeaderOcr].some(candidate =>
     candidate && candidate !== statementBankCandidate
   )
 );
 
 console.log("HESAP ÖZETİ BANKA ÖN TARAMA:", JSON.stringify({
   requestBank: statementBankCandidate || null,
-  textDetectedBank: detectedStatementBank || null,
+  textDetectedBank: detectedStatementBankFromText || null,
+  paddleHeaderDetectedBank: detectedStatementBankFromHeaderOcr || null,
   visualProbeBank: statementProbeBank || null,
   selectedIssuerBank: statementBank,
   textVisualConflict: statementTextBankConflict,
@@ -20294,9 +20342,11 @@ console.log("HESAP ÖZETİ BANKA ÖN TARAMA:", JSON.stringify({
   referenceAuthorizedBy: statementBank
     ? statementProbeBank
       ? statementProbeBankSource
-      : detectedStatementBank
+      : detectedStatementBankFromText
         ? "header-scoped-pdf-text-identity"
-        : "explicit-request-bank-fallback"
+        : detectedStatementBankFromHeaderOcr
+          ? "header-scoped-paddle-ocr-geometry"
+          : "explicit-request-bank-fallback"
     : null,
 }));
 
