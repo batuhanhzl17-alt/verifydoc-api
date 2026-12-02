@@ -20449,8 +20449,10 @@ if (statementFinalBankConflict && statementReference) {
   statementReferencePassDiscarded = true;
   statementFinalBankConflict = false;
 }
-const statementBankIdentityConflict = statementDetectionConflict || statementFinalBankConflict || statementReferencePassDiscarded ||
-  Boolean(statementReference && !statementModelBank);
+// A missing bank label in the full analysis is not itself a contradiction.
+// Independent header detection and reference-bank identity remain authoritative
+// unless the model explicitly returns a different bank.
+const statementBankIdentityConflict = statementDetectionConflict || statementFinalBankConflict || statementReferencePassDiscarded;
 console.log("HESAP ÖZETİ BANKA KİMLİĞİ ÇAPRAZ KONTROLÜ:", JSON.stringify({
   detectedBank: statementBank || null,
   modelBank: statementModelBank || null,
@@ -20535,7 +20537,6 @@ if (statementBankIdentityConflict) {
   if (statementDetectionConflict && !bankConflictReasons.length) bankConflictReasons.push(`banka kaynakları çelişti (${observedStatementBanks.join(', ')})`);
   if (statementReferencePassDiscarded) bankConflictReasons.push('referanslı analiz banka kimliğinde ön taramayla çelişti ve sonuç kullanılmadı');
   if (statementFinalBankConflict) bankConflictReasons.push(`son analiz ${statementModelBank}, görsel ön tarama ${statementBank} dedi`);
-  if (statementReference && !statementModelBank) bankConflictReasons.push('referanslı analiz banka kimliğini doğrulayamadı');
   const bankConflictFinding = `Banka kimliği kontrol gerektiriyor: ${bankConflictReasons.join('; ')}. Referans eşleşmesi ve banka bazlı yorum manuel doğrulanmalı.`;
   statementResult.manualReviewRequired = true;
   statementResult.statementReferenceIdentityValidated = false;
