@@ -3517,8 +3517,11 @@ function evaluatePdfSourceMetadataReview(target, reference, referenceFile = null
   if (!target) return { status: 'target-metadata-unavailable', triggered: true, referenceFile,
     message: 'PDF metadata bilgileri okunamadı; üretici ve oluşturan bilgileri referansla karşılaştırılamadı.' };
   const labels = { producer: 'Üretici', creator: 'Oluşturucu' };
-  const missingFields = Object.keys(labels).filter(field => !target[field]);
-  const referenceMissingFields = Object.keys(labels).filter(field => target[field] && !reference?.[field]);
+  // Missing Creator metadata is common and is not a standalone review signal.
+  // Keep Creator comparison when both sides provide it, but only missing
+  // Producer metadata (or missing Producer on the reference) triggers review.
+  const missingFields = !target.producer ? ['producer'] : [];
+  const referenceMissingFields = target.producer && !reference?.producer ? ['producer'] : [];
   const differentFields = Object.keys(labels).filter(field => target[field] && reference?.[field] &&
     target[field].toLocaleLowerCase('en-US') !== reference[field].toLocaleLowerCase('en-US'));
   const reasons = [];
