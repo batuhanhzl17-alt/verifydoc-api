@@ -2380,10 +2380,11 @@ async function sendAnalysisResult(
  const pdfStructureReview = pdfStructureComparison.materialDifferences === true;
  const pdfProvenanceReviewLine = result?.pdfProvenanceReview?.triggered ? result.pdfProvenanceReview.message : null;
  const pdfSourceMetadataReviewLine = result?.pdfSourceMetadataReview?.triggered ? result.pdfSourceMetadataReview.message : null;
+ const pdfRasterFieldLimitationLine = result?.pdfRasterFieldLimitation?.triggered ? result.pdfRasterFieldLimitation.message : null;
  const manualReviewRequired = result?.manualReviewRequired === true ||
    result?.fieldReviewStatus === 'CONTROL_REQUIRED' ||
    result?.semanticEvidenceFusion?.reviewStatus === 'CONTROL_REQUIRED' ||
-   textIntegrityReview || fontMismatchReview || pdfStructureReview || Boolean(pdfProvenanceReviewLine) || Boolean(pdfSourceMetadataReviewLine);
+   textIntegrityReview || fontMismatchReview || pdfStructureReview || Boolean(pdfProvenanceReviewLine) || Boolean(pdfSourceMetadataReviewLine) || Boolean(pdfRasterFieldLimitationLine);
  const suspiciousFinding = result?.suspicious === true;
  const reviewHeadline = manualReviewRequired
    ? '🟠 KONTROL GEREKLİ'
@@ -2409,6 +2410,7 @@ async function sendAnalysisResult(
    'strong-reference-field-spacing-anomaly': 'Referans yerleşiminde güçlü alan aralığı farkı var.',
    'pdf-provenance-image-only-missing-metadata': pdfProvenanceReviewLine,
    'pdf-source-metadata-review': pdfSourceMetadataReviewLine,
+   'pdf-raster-critical-fields-unverifiable': pdfRasterFieldLimitationLine,
  };
  const specificReviewReasonLines = [...new Set([
    ...criticalReviewReasons,
@@ -2417,6 +2419,7 @@ async function sendAnalysisResult(
    ...(pdfStructureReview ? ['pdf-structure-reference-difference'] : []),
    ...(pdfProvenanceReviewLine ? ['pdf-provenance-image-only-missing-metadata'] : []),
    ...(pdfSourceMetadataReviewLine ? ['pdf-source-metadata-review'] : []),
+   ...(pdfRasterFieldLimitationLine ? ['pdf-raster-critical-fields-unverifiable'] : []),
    ...(textIntegrityReview ? ['turkish-character-integrity-limitation'] : []),
  ])]
    .map(reason => reviewReasonLabels[reason])
@@ -2425,7 +2428,7 @@ async function sendAnalysisResult(
  if (textIntegrityReview && !specificReviewReasonLines.includes(textIntegrityReviewLine)) {
    specificReviewReasonLines.unshift(textIntegrityReviewLine);
  }
- for (const line of [pdfProvenanceReviewLine, pdfSourceMetadataReviewLine]) {
+ for (const line of [pdfProvenanceReviewLine, pdfSourceMetadataReviewLine, pdfRasterFieldLimitationLine]) {
    if (line && !specificReviewReasonLines.includes(line)) {
      if (specificReviewReasonLines.length >= 3) specificReviewReasonLines.pop();
      specificReviewReasonLines.push(line);
@@ -2719,6 +2722,11 @@ async function sendAnalysisResult(
  }
 
  const transactionAnalysis = result?.transactionAnalysis || {};
+ const dateConsistencyText = String(transactionAnalysis.dateConsistency || '');
+ const referenceOrderDifference = dateConsistencyText.match(/[^.!?]*referans[^.!?]*(?:ters|farkl|eskiden yeniye|yeniden eskiye)[^.!?]*|[^.!?]*(?:ters|farkl)[^.!?]*referans[^.!?]*/i);
+ if (referenceOrderDifference) {
+   addFinding('Referansla işlem sırası', compactTelegramText(referenceOrderDifference[0], 280));
+ }
  const rowByRowAudit = transactionAnalysis.rowByRowAudit || {};
  const statementPdfAudit = result?.statementPdfForensics || {};
  const rowAssociation = statementPdfAudit.transactionRowAssociation || {};
@@ -2921,6 +2929,14 @@ async function sendAnalysisResult(
      detail: String(item?.detail || '').trim(),
    }))
    .filter(item => item.detail);
+ const templateReferenceFindings = rawReferenceFindings
+   .filter(item => !/tutar|amount|iban/i.test(`${item?.title || ''} ${item?.detail || ''}`))
+   .slice(0, 2)
+   .map(item => ({
+     title: String(item?.title || 'Şablon farkı').trim(),
+     detail: String(item?.detail || '').trim(),
+   }))
+   .filter(item => item.detail);
  const fallbackCriticalReferenceLines = criticalReferenceFindings.length
    ? []
    : (String(summary || '').match(/🔎\s*REFERANS KARŞILAŞTIRMASI[\s\S]*$/i)?.[0] || '')
@@ -2946,7 +2962,7 @@ ${specificReviewBlock}
 
 ━━━━━━━━━━━━━━
 
-${conciseSummaryGeneral}${criticalReferenceFindings.length || fallbackCriticalReferenceLines.length ? `\n\n🔎 KRİTİK ALAN REFERANS KONTROLÜ\n${criticalReferenceFindings.length ? criticalReferenceFindings.map(item => `• ${item.title}: ${compactTelegramText(item.detail, 280)}`).join('\n') : fallbackCriticalReferenceLines.map(line => compactTelegramText(line, 280)).join('\n')}` : ''}${comparisonWarning}${shouldShowPdfStructureForensics(result?.pdfStructureForensics, result?.fontForensics) ? formatPdfStructureForensics(result?.pdfStructureForensics) : ''}${formatFontForensicsWarning(result?.fontForensics)}${formatHistoricalWarning(result?.historicalMatch)}
+${conciseSummaryGeneral}${criticalReferenceFindings.length || fallbackCriticalReferenceLines.length ? `\n\n🔎 KRİTİK ALAN REFERANS KONTROLÜ\n${criticalReferenceFindings.length ? criticalReferenceFindings.map(item => `• ${item.title}: ${compactTelegramText(item.detail, 280)}`).join('\n') : fallbackCriticalReferenceLines.map(line => compactTelegramText(line, 280)).join('\n')}` : ''}${templateReferenceFindings.length ? `\n\n🔎 REFERANS ŞABLON FARKLARI\n${templateReferenceFindings.map(item => `• ${item.title}: ${compactTelegramText(item.detail, 200)}`).join('\n')}` : ''}${comparisonWarning}${shouldShowPdfStructureForensics(result?.pdfStructureForensics, result?.fontForensics) ? formatPdfStructureForensics(result?.pdfStructureForensics) : ''}${formatFontForensicsWarning(result?.fontForensics)}${formatHistoricalWarning(result?.historicalMatch)}
 
 ━━━━━━━━━━━━━━
 
