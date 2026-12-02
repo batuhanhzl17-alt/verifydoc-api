@@ -3524,6 +3524,8 @@ function evaluatePdfProvenanceReview(pdfStructure, sourceMetadata) {
   const triggered = imageOnly && missing;
   return {
     triggered, status: triggered ? 'review' : 'not-triggered',
+    imageOnly,
+    metadataMissing: missing,
     imageOnlyCandidatePageCount: imageOnly ? pages.length : 0,
     producerMissing: !metadata.producer, creatorMissing: !metadata.creator,
     modificationDateMissing: !metadata.modificationDate,
@@ -20237,7 +20239,13 @@ fileName
 // issuer. Text extraction can contain destination-bank names in transaction
 // descriptions (e.g. QNB statement rows mentioning Ziraat), so it cannot by
 // itself authorize a reference choice.
-const statementIdentityProbe = await analyzeStatement(base64, mime, fileName, null);
+// A high-confidence bank identity from the issuer-scoped PDF text already
+// authorizes the matching reference. Avoid a full, reference-free Terra pass
+// in that case; the referenced analysis below still cross-checks the bank and
+// falls back to an unreferenced pass only if the two identities conflict.
+const statementIdentityProbe = detectedStatementBank
+  ? null
+  : await analyzeStatement(base64, mime, fileName, null);
 const statementProbeBankField = normalizeBank(statementIdentityProbe?.documentData?.bank);
 const statementProbeSummary = String(statementIdentityProbe?.summary || "");
 const statementProbeSummaryTextBank = detectStatementBankFromText(statementProbeSummary.slice(0, 700), "");
@@ -20305,10 +20313,11 @@ console.log("HESAP ÖZETİ REFERANS YÜKLENDİ:", Array.isArray(statementReferen
 // unreferenced pass and require review.
 let statementModelResult = statementReference
   ? await analyzeStatement(base64, mime, fileName, statementReference)
-  : statementIdentityProbe;
+  : (statementIdentityProbe || await analyzeStatement(base64, mime, fileName, null));
 
 let statementModelBank = normalizeBank(statementModelResult?.documentData?.bank) ||
-  detectStatementBankFromText(String(statementModelResult?.summary || "").slice(0, 700), "");
+  detectStatementBankFromText(String(statementModelResult?.summary || "").slice(0, 700), "") ||
+  detectStatementBankFromIdentitySummary(statementModelResult?.summary);
 let statementFinalBankConflict = Boolean(
   statementBank && statementModelBank && statementBank !== statementModelBank
 );
@@ -20324,8 +20333,10 @@ if (statementFinalBankConflict && statementReference) {
       ? statementReference.map((r) => r.fileName)
       : statementReference.fileName,
   }));
-  statementModelResult = statementIdentityProbe;
-  statementModelBank = statementProbeBank;
+  statementModelResult = statementIdentityProbe || await analyzeStatement(base64, mime, fileName, null);
+  statementModelBank = normalizeBank(statementModelResult?.documentData?.bank) ||
+    detectStatementBankFromText(String(statementModelResult?.summary || "").slice(0, 700), "") ||
+    detectStatementBankFromIdentitySummary(statementModelResult?.summary);
   statementReference = null;
   statementReferencePassDiscarded = true;
   statementFinalBankConflict = false;
@@ -25126,6 +25137,25 @@ if (type === 'pdf') {
     criticalReviewReasons.push('pdf-source-metadata-review');
     result.evidence = [...new Set([...(Array.isArray(result.evidence) ? result.evidence : []), pdfSourceMetadataReview.message])];
   }
+  const unverifiedRasterFields = [];
+  if (pdfNativeFieldAssociation?.fields?.amount?.associationValidated !== true) {
+    unverifiedRasterFields.push('tutar alanı ve tutar fontu');
+  }
+  if (pdfNativeFieldAssociation?.fields?.recipientIBAN?.associationValidated !== true) {
+    unverifiedRasterFields.push('alıcı IBAN’ı');
+  }
+  const pdfRasterFieldLimitation = {
+    triggered: Boolean(pdfProvenanceReview.imageOnly && pdfSourceMetadataReview.triggered && unverifiedRasterFields.length),
+    imageOnly: pdfProvenanceReview.imageOnly === true,
+    fields: unverifiedRasterFields,
+    message: null,
+  };
+  if (pdfRasterFieldLimitation.triggered) {
+    pdfRasterFieldLimitation.message = `PDF sayfası görüntü olarak gömülü ve metin katmanı yok. Bu nedenle ${unverifiedRasterFields.join(' ve ')} PDF metin/font verileri üzerinden referansla doğrulanamadı; bu durum alan değerlerinin yanlış olduğunu tek başına göstermez.`;
+    criticalReviewReasons.push('pdf-raster-critical-fields-unverifiable');
+    result.evidence = [...new Set([...(Array.isArray(result.evidence) ? result.evidence : []), pdfRasterFieldLimitation.message])];
+  }
+  result.pdfRasterFieldLimitation = pdfRasterFieldLimitation;
 }
 // Keep the user-facing review state consistent with the reference-forensics
 // report. Strong, localized field-spacing anomalies must not be presented as
