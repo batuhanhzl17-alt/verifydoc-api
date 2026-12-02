@@ -18775,6 +18775,18 @@ pdfNativeFieldAssociation = await extractPdfNativeFieldAssociations(pdf);
 try {
   pdfStructureForensics = await analyzePdfStructure({ pdf, buffer, pdfjsLib });
   pdfStructureForensics.revisionAndSignatureReview = await inspectPdfRevisions(buffer);
+  const sourceMetadata = pdfStructureForensics?.metadata || null;
+  console.log('PDF SOURCE METADATA:', JSON.stringify({
+    fileName: path.basename(filePath),
+    status: pdfStructureForensics?.available !== true
+      ? 'unavailable'
+      : sourceMetadata?.producer
+        ? 'producer-found'
+        : 'producer-missing',
+    producer: sourceMetadata?.producer || null,
+    creator: sourceMetadata?.creator || null,
+    modificationDate: sourceMetadata?.modificationDate || null,
+  }));
   console.log('PDF STRUCTURE FORENSICS NODE:', JSON.stringify({
     available: pdfStructureForensics.available,
     engine: pdfStructureForensics.engine || null,
