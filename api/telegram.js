@@ -2788,7 +2788,7 @@ async function sendAnalysisResult(
  if (balanceMismatchCount) statementReasonLines.push(`${balanceMismatchCount} bakiye geçişinde fark bulundu.`);
  if (rowCountIncomplete) statementReasonLines.push(`Çıkarılan işlem satırı sayısı beklenen sayıyla uyuşmuyor (${extractedRowCount}/${declaredRowCount}).`);
  if (pageCoverageIncomplete) statementReasonLines.push(`Tüm sayfalar taranamadı (${pagesAnalyzed}/${pageCount}).`);
- if (bankIdentityConflict) statementReasonLines.push('Belge banka kimliği, seçilen referansla uyuşmuyor.');
+ if (bankIdentityConflict) statementReasonLines.push('Banka kimliği kaynakları veya seçilen referans arasında çelişki var; manuel kontrol gerekiyor.');
  if (unresolvedVisualRows) statementReasonLines.push(`${unresolvedVisualRows} satırın görsel alan eşleşmesi tamamlanamadı; bu, satırın eksik veya değiştirilmiş olduğunu tek başına göstermez.`);
  if (statementNeedsReview && !statementReasonLines.length) statementReasonLines.push('Bir veya daha fazla otomatik alan kontrolü kesin sonuca ulaşamadı.');
  const reviewReasonLine = statementNeedsReview || verifiedStatementIssue
