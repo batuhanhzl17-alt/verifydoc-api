@@ -17860,6 +17860,64 @@ throw new Error(
 return result;
 }
 
+async function analyzeStatementIssuerIdentity(filePath, mime, base64, fileName) {
+  let imageBuffer = null;
+  if (mime === "application/pdf" || String(mime || "").includes("pdf")) {
+    const rendered = await renderPdfPagePng(filePath, 1, 1.15);
+    imageBuffer = rendered?.buffer || null;
+  } else if (String(mime || "").startsWith("image/")) {
+    imageBuffer = Buffer.from(base64, "base64");
+  }
+  if (!imageBuffer?.length) {
+    console.warn("HESAP ÖZETİ HIZLI BANKA TESPİTİ: ilk sayfa görseli hazırlanamadı");
+    return null;
+  }
+
+  const bankCodes = ["akbank", "enpara", "garanti", "halkbank", "ing", "isbankasi", "kuveytturk", "qnb", "teb", "vakifbank", "yapikredi", "ziraat"];
+  try {
+    console.log("HESAP ÖZETİ HIZLI BANKA TESPİTİ BAŞLADI:", fileName);
+    const response = await openai.responses.create({
+      model: "gpt-6.1-terra",
+      input: [{
+        role: "user",
+        content: [
+          {
+            type: "input_text",
+            text: "Bu, " + fileName + " adlı bir banka hesap özeti olabilir. Yalnızca ilk sayfa görselinde belgeyi düzenleyen bankayı tanı. İşlem açıklamalarındaki karşı banka adlarını dikkate alma. Tam belgeyi analiz etme; tek bir kod seç: " + bankCodes.join(", ") + ". Emin değilsen unknown yaz.",
+          },
+          {
+            type: "input_image",
+            image_url: "data:image/png;base64," + imageBuffer.toString("base64"),
+            detail: "high",
+          },
+        ],
+      }],
+      text: {
+        format: {
+          type: "json_schema",
+          name: "verifydoc_statement_issuer_identity",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            properties: { bank: { type: "string", enum: [...bankCodes, "unknown"] } },
+            required: ["bank"],
+          },
+        },
+      },
+    });
+    const parsed = parseAIResponse(response?.output_text);
+    const bank = bankCodes.includes(String(parsed?.bank || "").toLowerCase())
+      ? String(parsed.bank).toLowerCase()
+      : null;
+    console.log("HESAP ÖZETİ HIZLI BANKA TESPİTİ SONUCU:", JSON.stringify({ bank, model: response?.model || null }));
+    return bank ? { documentData: { bank }, summary: "" } : null;
+  } catch (error) {
+    console.warn("HESAP ÖZETİ HIZLI BANKA TESPİTİ HATASI:", error?.message || String(error));
+    return null;
+  }
+}
+
 // =====================================================
 // KULLANICININ VERDİĞİ DEKONT BİLGİLERİ
 // =====================================================
@@ -20290,7 +20348,7 @@ console.log("HESAP ÖZETİ OCR ÜST BİLGİ BANKA TESPİTİ:", JSON.stringify({
 // falls back to an unreferenced pass only if the two identities conflict.
 const statementIdentityProbe = detectedStatementBank
   ? null
-  : await analyzeStatement(base64, mime, fileName, null);
+  : await analyzeStatementIssuerIdentity(filePath, mime, base64, fileName);
 const statementProbeBankField = normalizeBank(statementIdentityProbe?.documentData?.bank);
 const statementProbeSummary = String(statementIdentityProbe?.summary || "");
 const statementProbeSummaryTextBank = detectStatementBankFromText(statementProbeSummary.slice(0, 700), "");
@@ -20363,7 +20421,7 @@ console.log("HESAP ÖZETİ REFERANS YÜKLENDİ:", Array.isArray(statementReferen
 // unreferenced pass and require review.
 let statementModelResult = statementReference
   ? await analyzeStatement(base64, mime, fileName, statementReference)
-  : (statementIdentityProbe || await analyzeStatement(base64, mime, fileName, null));
+  : await analyzeStatement(base64, mime, fileName, null);
 
 let statementModelBank = normalizeBank(statementModelResult?.documentData?.bank) ||
   detectStatementBankFromText(String(statementModelResult?.summary || "").slice(0, 700), "") ||
@@ -20383,7 +20441,7 @@ if (statementFinalBankConflict && statementReference) {
       ? statementReference.map((r) => r.fileName)
       : statementReference.fileName,
   }));
-  statementModelResult = statementIdentityProbe || await analyzeStatement(base64, mime, fileName, null);
+  statementModelResult = await analyzeStatement(base64, mime, fileName, null);
   statementModelBank = normalizeBank(statementModelResult?.documentData?.bank) ||
     detectStatementBankFromText(String(statementModelResult?.summary || "").slice(0, 700), "") ||
     detectStatementBankFromIdentitySummary(statementModelResult?.summary);
