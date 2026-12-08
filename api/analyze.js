@@ -18,6 +18,7 @@ import { analyzeAudioBoundaryChanges } from "./audio_edit_forensics.js";
 import { analyzeSpeechActivity } from "./speech_activity_vad.js";
 import { analyzePdfStructure } from "./pdf_structure_forensics.js";
 import { analyzeHtmlReceipt, formatHtmlReceiptSummary } from "./html_receipt_forensics.js";
+import { analyzeBsmvForensics } from "./bsmv_forensics.js";
 import { createWorker } from "tesseract.js"
 import { Model, PaddleOCRClient } from "@paddleocr/api-sdk"
 import * as pdfjsLib from "pdfjs-dist/build/pdf.mjs"
@@ -25257,6 +25258,21 @@ const amountRenderDifferenceStrong = Boolean(
   )
 );
 const criticalReviewReasons = [];
+// The transfer-fee/BSMV check is deterministic and conservative: it only
+// evaluates values explicitly tied to fee/tax labels in OCR rows.
+const feeTaxAnalysis = analyzeBsmvForensics({
+  ocrResult: paddleDocumentOCR,
+  documentData: result?.documentData || {},
+  fileText: '',
+  type,
+  statementMode,
+});
+if (feeTaxAnalysis?.available) result.feeTaxAnalysis = feeTaxAnalysis;
+if (feeTaxAnalysis?.reviewRequired) {
+  criticalReviewReasons.push('bsmv-fee-tax-mismatch');
+  result.evidence = [...new Set([...(Array.isArray(result.evidence) ? result.evidence : []), feeTaxAnalysis.userMessage])];
+  result.summary = [String(result.summary || '').trim(), `• ${feeTaxAnalysis.userMessage}`].filter(Boolean).join('\n');
+}
 let pdfProvenanceReview = { triggered: false, message: null };
 let pdfSourceMetadataReview = { triggered: false, message: null };
 if (type === 'pdf') {
@@ -25366,7 +25382,8 @@ result.fieldReviewStatus = (type === 'image' || type === 'pdf')
 result.manualReviewRequired = Boolean(
   result.fieldReviewStatus === 'CONTROL_REQUIRED' ||
   result.aiAnalysisStatus === 'unavailable' ||
-  pdfProvenanceReview.triggered || pdfSourceMetadataReview.triggered
+  pdfProvenanceReview.triggered || pdfSourceMetadataReview.triggered ||
+  feeTaxAnalysis?.reviewRequired === true
 );
 console.log('FINAL CRITICAL FIELD REVIEW:', JSON.stringify({
   focusFields: ['recipientIBAN', 'amount'],
