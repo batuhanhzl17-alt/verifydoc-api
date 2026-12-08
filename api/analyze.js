@@ -25267,7 +25267,10 @@ const feeTaxAnalysis = analyzeBsmvForensics({
   type,
   statementMode,
 });
-if (feeTaxAnalysis?.available) result.feeTaxAnalysis = feeTaxAnalysis;
+if (feeTaxAnalysis?.available) {
+  result.feeTaxAnalysis = feeTaxAnalysis;
+  console.log('BSMV/FEE TAX FORENSICS:', JSON.stringify(feeTaxAnalysis));
+}
 if (feeTaxAnalysis?.reviewRequired) {
   criticalReviewReasons.push('bsmv-fee-tax-mismatch');
   result.evidence = [...new Set([...(Array.isArray(result.evidence) ? result.evidence : []), feeTaxAnalysis.userMessage])];
