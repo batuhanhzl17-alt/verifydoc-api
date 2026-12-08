@@ -19,7 +19,9 @@ function normalizeText(value) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/ı/g, 'i')
-    .replace(/[^a-z0-9]+/g, ' ')
+    // Preserve monetary punctuation so 106,80 / 1.234,56 remain one amount
+    // when label association scans a normalized OCR line.
+    .replace(/[^a-z0-9.,+%\-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
