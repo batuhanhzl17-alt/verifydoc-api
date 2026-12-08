@@ -148,8 +148,15 @@ export function analyzeBsmvForensics({ ocrResult, documentData = {}, fileText = 
     return { available: true, status: 'not-applicable', engine: 'verifydoc-bsmv-fee-check-v1', reason: 'transfer-label-not-found' };
   }
 
-  const fee = getLabelValue(rows, /\b(?:fast|eft|havale|transfer|islem)\s+(?:ucret(?:i)?|komisyon(?:u)?|masraf(?:i)?)\b/);
+  const explicitTransferFee = getLabelValue(rows, /\b(?:fast|eft|havale|transfer|islem)\s+(?:ucret(?:i)?|komisyon(?:u)?|masraf(?:i)?)\b/);
   const bsmv = getLabelValue(rows, /\bbsmv\b/);
+  // Some bank slips label the transfer charge only as “Masraf”. Accept that
+  // shorter label only when this is a transfer receipt and a BSMV label is
+  // also present, so unrelated amounts are not guessed as the taxable base.
+  const bareMasraf = getLabelValue(rows, /\bmasraf\b/);
+  const fee = explicitTransferFee.values.length || explicitTransferFee.ambiguous || bsmv.values.length || bsmv.ambiguous
+    ? (explicitTransferFee.values.length || explicitTransferFee.ambiguous ? explicitTransferFee : bareMasraf)
+    : explicitTransferFee;
   const total = getLabelValue(rows, /\b(?:toplam\s+(?:ucret|masraf|komisyon|bsmv)|(?:ucret|masraf|komisyon)\s+toplami)\b/);
   const feeAmount = uniqueValue(fee);
   const bsmvAmount = uniqueValue(bsmv);
