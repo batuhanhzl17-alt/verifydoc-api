@@ -2384,7 +2384,7 @@ async function sendAnalysisResult(
  const manualReviewRequired = result?.manualReviewRequired === true ||
    result?.fieldReviewStatus === 'CONTROL_REQUIRED' ||
    result?.semanticEvidenceFusion?.reviewStatus === 'CONTROL_REQUIRED' ||
-   textIntegrityReview || fontMismatchReview || pdfStructureReview || Boolean(pdfProvenanceReviewLine) || Boolean(pdfSourceMetadataReviewLine) || Boolean(pdfRasterFieldLimitationLine);
+   textIntegrityReview || fontMismatchReview || pdfStructureReview || Boolean(pdfProvenanceReviewLine) || Boolean(pdfSourceMetadataReviewLine) || Boolean(pdfRasterFieldLimitationLine) || result?.feeTaxAnalysis?.reviewRequired === true;
  const suspiciousFinding = result?.suspicious === true;
  const reviewHeadline = manualReviewRequired
    ? '🟠 KONTROL GEREKLİ'
@@ -2427,6 +2427,13 @@ async function sendAnalysisResult(
    .slice(0, 3);
  if (textIntegrityReview && !specificReviewReasonLines.includes(textIntegrityReviewLine)) {
    specificReviewReasonLines.unshift(textIntegrityReviewLine);
+ }
+ const feeTaxReviewLine = result?.feeTaxAnalysis?.reviewRequired === true
+   ? result.feeTaxAnalysis.userMessage
+   : null;
+ if (feeTaxReviewLine && !specificReviewReasonLines.includes(feeTaxReviewLine)) {
+   if (specificReviewReasonLines.length >= 3) specificReviewReasonLines.pop();
+   specificReviewReasonLines.unshift(feeTaxReviewLine);
  }
  for (const line of [pdfProvenanceReviewLine, pdfSourceMetadataReviewLine, pdfRasterFieldLimitationLine]) {
    if (line && !specificReviewReasonLines.includes(line)) {
